@@ -1,0 +1,139 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Use Java 17
+        run: |
+          if [ -n "$JAVA_HOME_17_X64" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          fi
+
+      - name: Signing key
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          KS="$RUNNER_TEMP/allquiz.p12"
+          SIGNING=""
+          if [ -n "$SIGNING_KEYSTORE_B64" ]; then
+            if printf '%s' "$SIGNING_KEYSTORE_B64" | tr -d ' \n\r\t' | base64 -d > "$KS" 2>/dev/null \
+               && keytool -list -keystore "$KS" -storepass allquiz -alias allquiz > /dev/null 2>&1; then
+              SIGNING="permanent key - installs over the previous version"
+            else
+              echo "::warning::The SIGNING_KEYSTORE_B64 secret is not a usable keystore. Using a temporary key."
+              rm -f "$KS"
+            fi
+          fi
+          if [ -z "$SIGNING" ]; then
+            keytool -genkeypair -storetype PKCS12 -keystore "$KS" -alias allquiz -keyalg RSA -keysize 2048 \
+              -validity 10950 -storepass allquiz -keypass allquiz -dname "CN=AllQuiz temporary build key"
+            SIGNING="temporary key - uninstall the previous version before installing this one"
+          fi
+          echo "Signing with: $SIGNING"
+          echo "SIGNING=$SIGNING" >> "$GITHUB_ENV"
+          echo "ALLQUIZ_KEYSTORE=$KS" >> "$GITHUB_ENV"
+
+      - name: Cache Gradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Test and build
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          attempt=1
+          until ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease 2>&1 | tee build.log; do
+            # retry only when a download failed (the package servers sometimes rate-limit build machines)
+            if [ "$attempt" -ge 4 ] || ! grep -q -E "status code (429|5[0-9][0-9])|Could not (GET|HEAD)|Connection reset|timed out" build.log; then
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            echo "Dependency download failed; retrying in 60 s (attempt $attempt)"
+            sleep 60
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk allquiz.apk
+          TAG="v1.0.${{ github.run_number }}"
+          NOTES="Download **allquiz.apk** on your Android phone and open it to install. Signed with: $SIGNING."
+          # GitHub's API occasionally answers with a server error; keep trying for about ten minutes
+          for attempt in $(seq 1 15); do
+            if gh release view "$TAG" > /dev/null 2>&1; then
+              if gh release upload "$TAG" allquiz.apk --clobber; then exit 0; fi
+            else
+              if gh release create "$TAG" allquiz.apk --target "$GITHUB_SHA" --title "AllQuiz $TAG" --notes "$NOTES"; then exit 0; fi
+            fi
+            echo "Publishing failed (attempt $attempt); retrying in 40 s"
+            sleep 40
+          done
+          exit 1
+
+  # On-device check. Runs only for commits whose message contains [smoke].
+  smoke:
+    needs: build
+    if: contains(github.event.head_commit.message, '[smoke]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Download the APK that was just built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "v1.0.${{ github.run_number }}" -p allquiz.apk
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash tools/smoke.sh
+
+      - name: Keep screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p shots && cd shots
+          echo "run $GITHUB_RUN_NUMBER sha $GITHUB_SHA" > run.txt
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Smoke test output for run $GITHUB_RUN_NUMBER"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-shots

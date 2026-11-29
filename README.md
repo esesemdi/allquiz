@@ -1,0 +1,15 @@
+# AllQuiz
+
+A small Android app for custom typed-answer quizzes.
+
+- **Make a quiz** in the app: type a question and its answer, then *Save & next* for the next card. A card can have more than one accepted answer.
+- **Import** from a file, a share from another app, or pasted text: one card per line, question and answer separated by a tab, comma or semicolon (`Capital of France,Paris`). Extra accepted answers go in the answer separated by `|` (`colour | color`). Anki "Notes in Plain Text" exports and `Q:` / `A:` lines also work.
+- **Play**: questions come up at random and you type the answer (case, extra spaces and a full stop at the end don't matter; accents do). New cards and cards you get wrong come up more often; a card you just saw never comes straight back. A wrong answer resets that card's streak. Mistyped it? *I was right* counts it as correct.
+- The quiz is over when **every card has been answered correctly 10 times in a row**. Progress is saved after every answer.
+- **Export** writes a tab-separated file that this app and Anki can both import.
+
+## Getting the app
+
+Every push to `main` builds the APK on GitHub and publishes it as a release. Download `allquiz.apk` from the latest release on your phone and open it.
+
+To keep updates installing over the previous version (and keep your quizzes), the builds need a permanent signing key: put the base64 of the key file in a repository secret named `SIGNING_KEYSTORE_B64`. Without it each build is signed with a temporary key, and you'd have to uninstall before installing the new version.
