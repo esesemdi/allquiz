@@ -205,7 +205,7 @@ shot pack-confirm
 tap text "Import" || tap text "IMPORT"
 sleep 3
 shot list-after-pack
-tap text "Numbers"
+tap text "~Numb"
 sleep 2
 tap text "Play"
 sleep 3
