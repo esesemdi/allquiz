@@ -1,0 +1,2 @@
+answered 62 questions
+keyboard on a number card: inputType=0x3002
