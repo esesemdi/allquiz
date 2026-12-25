@@ -237,40 +237,32 @@ shot list-end
 
 # --- flow mode: a quiz with two short checklists, timed because its name starts with "Red"
 paste_red() {
-  tap text "Import"; sleep 1
-  tap text "Paste text"; sleep 2
-  type_text "\\#\\#%sRed%stest"; enter
-  type_text "Spin%s1,Power%sidle"; enter
-  type_text "Spin%s2,Rudder%sopposite"; enter
-  type_text "Fire%s1,Mixture%srich"; enter
-  type_text "Fire%s2,Master%soff"; enter
-  type_text "\\#\\#%sOther"; enter
-  type_text "Opposite%sof%sup,down"
-  sleep 1
-  tap text "Next"; sleep 2
+  # shared as text: the emulator's typing sometimes swaps letters around spaces
+  adb shell "am start -W -n $PKG/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT \$'## Red test\nSpin 1,Power idle\nSpin 2,Rudder opposite\nFire 1,Mixture rich\nFire 2,Master off\n## Other\nOpposite of up,down'"
+  sleep 2
 }
 paste_red
 tap text "Import" || true
 sleep 3
-tap text "~Red"
+tap text "Red test"
 sleep 2
 shot flow-quiz
 tap text "Spin"
 sleep 2
 shot flow-first-step
 enter; sleep 1
-type_text "power%sidle"; enter; sleep 1
+type_text "poweridle"; enter; sleep 1
 shot flow-new-step
 enter; sleep 1
-type_text "power%sidle"; enter; sleep 1
+type_text "poweridle"; enter; sleep 1
 shot flow-after-step
 type_text "wrong"; enter; sleep 1
 shot flow-miss
 enter; sleep 1
-for s in "power%sidle" "rudder%sopposite" "power%sidle" "rudder%sopposite"; do type_text "$s"; enter; sleep 1; done
+for s in "poweridle" "rudderopposite" "poweridle" "rudderopposite"; do type_text "$s"; enter; sleep 1; done
 shot flow-full-run
-type_text "power%sidle"; enter; sleep 1
-type_text "rudder%sopposite"; enter; sleep 1
+type_text "poweridle"; enter; sleep 1
+type_text "rudderopposite"; enter; sleep 1
 shot flow-clean
 tap text "Again"
 sleep 1
@@ -278,8 +270,8 @@ shot flow-timed
 sleep 8
 shot flow-too-slow
 enter; sleep 0.3
-adb shell input text "power%sidle"; enter; sleep 0.3
-adb shell input text "rudder%sopposite"; enter; sleep 1
+adb shell input text "poweridle"; enter; sleep 0.3
+adb shell input text "rudderopposite"; enter; sleep 1
 shot flow-timed-result
 tap text "Done"
 sleep 2
@@ -287,15 +279,15 @@ tap text "Fire"
 sleep 2
 tap text "I know this one"
 sleep 1
-type_text "mixture%srich"; enter; sleep 1
-type_text "master%soff"; enter; sleep 1
+type_text "mixturerich"; enter; sleep 1
+type_text "masteroff"; enter; sleep 1
 tap text "Done"
 sleep 2
 shot flow-quiz-after
 tap content-desc "Back"
 sleep 2
 shot list-with-drill
-tap text "~drill"
+tap text "~Emergency drill"
 sleep 1
 shot drill
 tap content-desc "Back"

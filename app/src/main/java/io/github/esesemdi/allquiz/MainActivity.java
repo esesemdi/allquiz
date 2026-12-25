@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
         if (same == 0) {
             b.setMessage(message).setPositiveButton("Import", (d, w) -> importPack(sections, false));
         } else {
-            b.setMessage(same + " of these names are already in your list. Replace swaps in the new cards and "
+            b.setMessage("Already in your list: " + same + ". Replace swaps in the new cards and "
                             + "starts those quizzes from zero.\n\n" + message)
                     .setPositiveButton("Replace", (d, w) -> importPack(sections, true))
                     .setNeutralButton("Keep both", (d, w) -> importPack(sections, false));
