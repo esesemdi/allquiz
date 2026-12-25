@@ -27,7 +27,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -41,12 +40,13 @@ import io.github.esesemdi.allquiz.core.FlowTrainer;
 import io.github.esesemdi.allquiz.core.Quiz;
 
 /**
- * A checklist from the top, step by step, typed or spoken. The cue is the
- * step number, always starting from step 1. In a timed run the clock stops when the answer begins, so slow
- * typing or slow speech recognition doesn't count.
+ * A checklist in order. The whole list is shown first as a reference; then every step is typed or
+ * said from step 1, with only the step number as the cue. A mistake shows the right step for three
+ * seconds and goes back to step 1. Step 1 to the end without a mistake is one rep. In a timed
+ * checklist the clock stops when the answer begins, so slow typing or speech recognition doesn't
+ * count.
  *
- * <p>In a drill the situation is picked at random from the timed checklists that can already be
- * said without a miss.
+ * <p>A drill skips the reference and picks timed checklists that have at least one rep at random.
  */
 public class FlowActivity extends Activity implements Voice.Listener {
     static final String EXTRA_FLOW = "flow";
@@ -55,11 +55,11 @@ public class FlowActivity extends Activity implements Voice.Listener {
     private static final long TICK_MS = 50;
     /** Extra time for the first words to come through once the phone hears speech. */
     private static final long SPEECH_GRACE_MS = 1500;
-    private static final long READ_NEW_MS = 2600;
-    private static final long READ_MISS_MS = 3200;
+    private static final long MISS_MS = 3000;
+    private static final long REP_MS = 1500;
 
-    /** What is on screen: a new step to read, a step to answer, a correction, or the result. */
-    private enum Mode { NEW_STEP, ASK, MISS, RESULT }
+    /** What is on screen: the whole list, a step to answer, a correction, or a finished rep. */
+    private enum Mode { REFERENCE, ASK, MISS, REP }
 
     /** One checklist a drill can pick. */
     private static final class Pick {
@@ -93,7 +93,6 @@ public class FlowActivity extends Activity implements Voice.Listener {
     /** When the clock for this step started (0 = not running). */
     private long clockStart;
     private boolean answerBegun;
-    private long runStart;
     private long firstMs;
     private boolean settingText;
 
@@ -108,16 +107,12 @@ public class FlowActivity extends Activity implements Voice.Listener {
     private TextView answer;
     private TextView status;
     private TextView override;
-    private TextView skip;
+    private LinearLayout reference;
+    private LinearLayout startRow;
     private LinearLayout inputRow;
     private EditText input;
     private ImageView mic;
     private TextView action;
-    private LinearLayout resultArea;
-    private TextView resultTitle;
-    private TextView resultText;
-    private TextView again;
-
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -142,7 +137,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
         }
     }
 
-    /** The timed checklists that have had a clean run: what a drill picks from. */
+    /** The timed checklists that have at least one rep: what a drill picks from. */
     private static List<Pick> ready(List<Quiz> quizzes) {
         List<Pick> out = new ArrayList<>();
         for (Quiz q : quizzes) {
@@ -150,7 +145,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
                 continue;
             }
             for (Flow f : Flow.find(q)) {
-                if (q.progressOf(f).cleanRun) {
+                if (q.progressOf(f).reps > 0) {
                     out.add(new Pick(q, f));
                 }
             }
@@ -181,7 +176,11 @@ public class FlowActivity extends Activity implements Voice.Listener {
                 hints.add(phrase);
             }
         }
-        startRound();
+        if (drill) {
+            ask();
+        } else {
+            showReference();
+        }
     }
 
     // ------------------------------------------------------------------ layout
@@ -222,27 +221,16 @@ public class FlowActivity extends Activity implements Voice.Listener {
         content.addView(status, Ui.marginTop(this, 10));
         override = link("I was right", v -> overrule());
         content.addView(override);
-        skip = link("I know this one", v -> {
-            pauseVoice();
-            trainer.skipLearning();
-            save();
-            startRound();
-        });
-        content.addView(skip);
 
-        resultArea = new LinearLayout(this);
-        resultArea.setOrientation(LinearLayout.VERTICAL);
-        resultTitle = Ui.bold(Ui.text(this, "", 26, Ui.FG));
-        resultArea.addView(resultTitle, Ui.marginTop(this, 24));
-        resultText = Ui.text(this, "", 16, Ui.DIM);
-        resultArea.addView(resultText, Ui.marginTop(this, 10));
-        again = Ui.button(this, "", true);
-        again.setOnClickListener(v -> primaryAction());
-        resultArea.addView(again, Ui.marginTop(this, 32));
-        TextView done = Ui.button(this, "Done", false);
-        done.setOnClickListener(v -> finish());
-        resultArea.addView(done, Ui.marginTop(this, 10));
-        content.addView(resultArea, Ui.matchWrap());
+        reference = new LinearLayout(this);
+        reference.setOrientation(LinearLayout.VERTICAL);
+        content.addView(reference, Ui.marginTop(this, 14));
+        startRow = new LinearLayout(this);
+        startRow.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 12));
+        TextView start = Ui.button(this, "Start", true);
+        start.setOnClickListener(v -> primaryAction());
+        startRow.addView(start, Ui.matchWrap());
+        root.addView(startRow);
 
         buildInputRow(root);
         setContentView(root);
@@ -339,79 +327,62 @@ public class FlowActivity extends Activity implements Voice.Listener {
 
     // ------------------------------------------------------------------ rounds
 
-    private void startRound() {
-        firstMs = 0;
-        runStart = 0;
-        resultArea.setVisibility(View.GONE);
-        inputRow.setVisibility(View.VISIBLE);
-        if (trainer.newStep() >= 0) {
-            showNewStep();
-        } else {
-            ask();
-        }
-    }
-
-    private void showNewStep() {
-        mode = Mode.NEW_STEP;
-        stopClock();
-        int i = trainer.newStep();
-        showCue(i);
-        verdict.setText("New step");
-        verdict.setTextColor(Ui.DIM);
-        answer.setText(trainer.flow.steps.get(i).mainAnswer());
-        setVisible(verdict, true);
-        setVisible(answer, true);
-        setVisible(override, false);
-        setVisible(skip, i == 0);
-        setText("");
-        action.setText("Go");
-        scroll.scrollTo(0, 0);
-        if (voiceMode) {
-            handler.postDelayed(next, READ_NEW_MS);
-        } else {
-            showKeyboard();
-        }
-    }
-
-    /** The checklist, the step number, and any condition. */
-    private void showCue(int i) {
+    /** The whole checklist to read through before starting. */
+    private void showReference() {
+        mode = Mode.REFERENCE;
         Flow f = trainer.flow;
         title.setText(f.title);
-        setVisible(title, true);
-        stepLabel.setText("Step " + (i + 1));
-        setVisible(stepLabel, true);
-        String when = f.condition(i);
-        condition.setText(when);
-        setVisible(condition, !when.isEmpty());
-        setVisible(status, false);
+        reference.removeAllViews();
+        for (int i = 0; i < f.size(); i++) {
+            String when = f.condition(i);
+            if (!when.isEmpty()) {
+                reference.addView(Ui.text(this, when, 15, Ui.DIM), Ui.marginTop(this, 14));
+            }
+            LinearLayout row = new LinearLayout(this);
+            TextView number = Ui.text(this, String.valueOf(i + 1), 17, Ui.DIM);
+            number.setMinWidth(Ui.dp(this, 34));
+            row.addView(number);
+            row.addView(Ui.text(this, f.steps.get(i).mainAnswer(), 17, Ui.FG),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            reference.addView(row, Ui.marginTop(this, i == 0 || !when.isEmpty() ? 4 : 10));
+        }
+        for (View v : new View[] {clock, stepLabel, condition, verdict, answer, status, override, inputRow}) {
+            setVisible(v, false);
+        }
         updateHeader();
     }
 
     private void updateHeader() {
-        FlowProgress p = trainer.progress;
-        int n = trainer.flow.size();
-        if (trainer.isLearning()) {
-            counter.setText(p.learned + "/" + n);
-            bar.set(p.learned / (double) n, false);
-        } else {
-            counter.setText(trainer.isTimed() ? seconds(p.limitMs) : "Full run");
-            bar.set(p.days.size() / (double) FlowProgress.DAYS_NEEDED, p.isLearned());
-        }
+        counter.setText(Ui.plural(trainer.progress.reps, "rep", "reps"));
+        bar.set(trainer.position() / (double) trainer.flow.size(), false);
     }
 
     private void ask() {
         mode = Mode.ASK;
-        showCue(trainer.position());
+        int i = trainer.position();
+        title.setText(trainer.flow.title);
+        stepLabel.setText("Step " + (i + 1));
+        String when = trainer.flow.condition(i);
+        condition.setText(when);
+        setVisible(reference, false);
+        setVisible(startRow, false);
+        setVisible(inputRow, true);
+        setVisible(stepLabel, true);
+        setVisible(condition, !when.isEmpty());
         setVisible(verdict, false);
         setVisible(answer, false);
+        setVisible(status, false);
         setVisible(override, false);
-        setVisible(skip, trainer.isLearning() && trainer.progress.learned == 0);
+        updateHeader();
         setText("");
         action.setText("Check");
         input.requestFocus();
         scroll.scrollTo(0, 0);
         stopClock();
         problems = 0;
+        if (i == 0) {
+            firstMs = 0;
+        }
         if (voiceMode && hasMicPermission()) {
             hideKeyboard();
             handler.postDelayed(listenNow, 120);
@@ -422,148 +393,105 @@ public class FlowActivity extends Activity implements Voice.Listener {
     }
 
     private void primaryAction() {
-        handler.removeCallbacks(next);
         switch (mode) {
-            case NEW_STEP:
-                trainer.newStepShown();
-                ask();
+            case ASK:
+                check();
                 break;
+            case REP:
             case MISS:
-                ask();
-                break;
-            case RESULT:
-                if (drill) {
-                    nextDrill();
-                } else {
-                    trainer.begin();
-                    startRound();
-                }
+                rollOn();
                 break;
             default:
-                check();
+                ask();
         }
+    }
+
+    /** After a correction or a finished rep: step 1 again, or the next situation in a drill. */
+    private void rollOn() {
+        handler.removeCallbacks(next);
+        if (mode == Mode.REP && drill) {
+            nextDrill();
+            return;
+        }
+        trainer.restart();
+        ask();
     }
 
     private void check() {
-        pauseVoice();
         String typed = input.getText().toString();
+        if (typed.trim().isEmpty()) {
+            return;
+        }
+        pauseVoice();
         if (Answers.matchesStep(typed, trainer.current().answers)) {
             passed(1);
         } else {
-            missed(typed.trim().isEmpty() ? "The step is" : "Not quite. The step is");
+            missed();
         }
     }
 
-    /** One or more steps in a row were right. */
-    private void passed(int count) {
+    /** One or more steps in a row were right. Returns true when that finished a rep. */
+    private boolean passed(int count) {
         stopClock();
-        boolean learning = trainer.isLearning();
-        int before = trainer.progress.learned;
-        long today = LocalDate.now().toEpochDay();
-        for (int i = 0; i < count && !trainer.isFinished(); i++) {
-            trainer.right(today);
-        }
-        if (trainer.isFinished()) {
-            showResult();
-            return;
-        }
-        if (learning && trainer.position() == trainer.roundStart()) {
-            // the round ended: a longer chain, the same one again, or the first full run
-            if (trainer.progress.learned != before) {
-                save();
+        for (int i = 0; i < count; i++) {
+            boolean timed = trainer.isTimed();
+            if (trainer.right()) {
+                showRep(timed);
+                return true;
             }
-            startRound();
-        } else {
-            ask();
         }
+        ask();
+        return false;
     }
 
-    private void missed(String why) {
+    /** The right step for three seconds, then back to step 1. */
+    private void missed() {
         stopClock();
         pauseVoice();
         mode = Mode.MISS;
         boolean said = !input.getText().toString().trim().isEmpty();
-        verdict.setText(why);
+        String when = trainer.flow.condition(trainer.position());
+        stepLabel.setText("Step " + (trainer.position() + 1));
+        condition.setText(when);
+        setVisible(condition, !when.isEmpty());
+        verdict.setText(said ? "Not quite. The step is" : "Too slow. The step is");
         verdict.setTextColor(Ui.BAD);
         answer.setText(trainer.current().mainAnswer());
         input.setTextColor(Ui.BAD);
         setVisible(verdict, true);
         setVisible(answer, true);
         setVisible(override, said);
-        setVisible(skip, false);
         setVisible(status, false);
-        action.setText("Next");
-        undoPosition = trainer.position();
-        trainer.missed();
-        if (voiceMode) {
-            handler.postDelayed(next, READ_MISS_MS);
-        }
+        action.setText("Step 1");
+        handler.postDelayed(next, MISS_MS);
     }
 
-    /** Where the missed step was, for "I was right". */
-    private int undoPosition;
-
-    /** "I was right": the miss didn't happen. */
+    /** "I was right" (a typo or a misheard word): carry on from the same step. */
     private void overrule() {
-        if (mode != Mode.MISS) {
-            return;
+        if (mode == Mode.MISS) {
+            handler.removeCallbacks(next);
+            passed(1);
         }
-        handler.removeCallbacks(next);
-        trainer.undoMiss(undoPosition);
-        passed(1);
     }
 
-    private void showResult() {
-        mode = Mode.RESULT;
+    private void showRep(boolean timed) {
+        mode = Mode.REP;
         pauseVoice();
-        hideKeyboard();
-        FlowProgress p = trainer.progress;
-        boolean clean = trainer.wasClean();
-        StringBuilder b = new StringBuilder();
-        if (clean && trainer.isTimed() && firstMs > 0) {
-            if (p.bestFirstMs == 0 || firstMs < p.bestFirstMs) {
-                p.bestFirstMs = firstMs;
-            }
-        }
-        if (trainer.isTimed()) {
-            if (firstMs > 0) {
-                b.append("First step after ").append(seconds(firstMs));
-                if (p.bestFirstMs > 0) {
-                    b.append(" \u00B7 best ").append(seconds(p.bestFirstMs));
-                }
-                b.append('\n');
-            }
-            b.append("Whole list in ").append(seconds(SystemClock.elapsedRealtime() - runStart)).append('\n');
-        }
-        if (!clean) {
-            b.append(Ui.plural(trainer.misses(), "miss", "misses")).append('\n');
-        }
-        if (p.isLearned()) {
-            b.append("Learned");
-        } else if (clean && quiz.timerOn() && !trainer.isTimed()) {
-            b.append("Next run is timed: ").append(seconds(p.limitMs)).append(" to start each step");
-        } else {
-            b.append("Clean on ").append(p.days.size()).append(" of ").append(FlowProgress.DAYS_NEEDED)
-                    .append(" days");
-            if (trainer.isTimed()) {
-                b.append('\n').append("Next: ").append(seconds(p.limitMs)).append(" to start each step");
-            }
-        }
         save();
-        showCue(0);
+        updateHeader();
+        bar.set(1, true);
         setVisible(stepLabel, false);
         setVisible(condition, false);
-        setVisible(verdict, false);
-        setVisible(answer, false);
+        setVisible(status, false);
         setVisible(override, false);
-        setVisible(skip, false);
-        inputRow.setVisibility(View.GONE);
-        resultTitle.setText(clean ? "Clean run" : "Finished");
-        resultTitle.setTextColor(clean ? Ui.GOOD : Ui.FG);
-        resultText.setText(b.toString().trim());
-        again.setText(drill ? "Next emergency" : "Again");
-        resultArea.setVisibility(View.VISIBLE);
-        scroll.scrollTo(0, 0);
+        verdict.setText("Rep " + trainer.progress.reps);
+        verdict.setTextColor(Ui.GOOD);
+        setVisible(verdict, true);
+        answer.setText(timed && firstMs > 0 ? "First step after " + seconds(firstMs) : "");
+        setVisible(answer, answer.length() > 0);
+        setText("");
+        action.setText("Next");
+        handler.postDelayed(next, REP_MS);
     }
 
     private void save() {
@@ -596,9 +524,6 @@ public class FlowActivity extends Activity implements Voice.Listener {
             return;
         }
         clockStart = SystemClock.elapsedRealtime();
-        if (runStart == 0) {
-            runStart = clockStart;
-        }
         clock.set(1, false);
         clock.setVisibility(View.VISIBLE);
         handler.postDelayed(tick, TICK_MS);
@@ -619,7 +544,9 @@ public class FlowActivity extends Activity implements Voice.Listener {
         clock.set(1 - used / (double) limit, false);
         // speech has been heard but no words yet: give them a moment to arrive
         if (used >= limit + (speechBegun ? SPEECH_GRACE_MS : 0)) {
-            missed("Too slow. The step is");
+            setText("");
+            trainer.tooSlow();
+            missed();
             return;
         }
         handler.postDelayed(tick, TICK_MS);
@@ -664,7 +591,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
             stopClock();
             listen();
         } else {
-            primaryAction();
+            rollOn();
         }
     }
 
@@ -683,7 +610,6 @@ public class FlowActivity extends Activity implements Voice.Listener {
 
     private void leaveVoiceMode() {
         voiceMode = false;
-        handler.removeCallbacks(next);
         pauseVoice();
     }
 
@@ -742,15 +668,17 @@ public class FlowActivity extends Activity implements Voice.Listener {
         }
         answerBegins(1200);
         List<List<String>> ahead = new ArrayList<>();
-        for (int i = trainer.position(); i <= trainer.roundEnd(); i++) {
+        for (int i = trainer.position(); i < trainer.flow.size(); i++) {
             ahead.add(trainer.flow.steps.get(i).answers);
         }
         int count = Answers.spokenSteps(guesses, ahead);
-        setText(guesses.get(0));
-        if (count > 0) {
-            passed(count);
-        } else {
-            missed("Not quite. The step is");
+        boolean allRight = count > 0 && Answers.nothingElse(guesses, ahead, count);
+        // right steps count; anything wrong after them is a mistake on the next step
+        boolean done = count > 0 && passed(count);
+        if (!allRight && !done) {
+            handler.removeCallbacks(listenNow);
+            setText(guesses.get(0));
+            missed();
         }
     }
 
@@ -785,7 +713,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         input.postDelayed(() -> {
-            if (isFinishing() || voiceMode || mode == Mode.RESULT) {
+            if (isFinishing() || voiceMode || mode == Mode.REFERENCE) {
                 return;
             }
             input.requestFocus();
@@ -812,8 +740,8 @@ public class FlowActivity extends Activity implements Voice.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        if (paused && trainer != null && mode == Mode.ASK) {
-            ask(); // a fresh clock for the step that was open
+        if (paused && trainer != null && mode != Mode.REFERENCE) {
+            rollOn(); // an interrupted run starts over
         }
         paused = false;
     }
@@ -827,6 +755,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
             return;
         }
         paused = true;
+        handler.removeCallbacks(next);
         leaveVoiceMode();
         stopClock();
         save();

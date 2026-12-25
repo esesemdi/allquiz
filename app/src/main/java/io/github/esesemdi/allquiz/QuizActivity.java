@@ -159,7 +159,7 @@ public class QuizActivity extends Activity {
             row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12));
             row.setContentDescription("Flow: " + f.title);
             row.addView(Ui.text(this, f.title, 18, Ui.FG));
-            row.addView(Ui.text(this, describe(f, p), 14, p.isLearned() ? Ui.GOOD : Ui.DIM),
+            row.addView(Ui.text(this, describe(f, p), 14, Ui.DIM),
                     Ui.marginTop(this, 2));
             row.setOnClickListener(v -> {
                 Intent i = new Intent(this, FlowActivity.class);
@@ -183,22 +183,9 @@ public class QuizActivity extends Activity {
         flowBox.addView(timer, Ui.matchWrap());
     }
 
-    private String describe(Flow f, FlowProgress p) {
+    private static String describe(Flow f, FlowProgress p) {
         String steps = Ui.plural(f.size(), "step", "steps");
-        if (p.isLearned()) {
-            return steps + " \u00B7 learned";
-        }
-        if (p.learned == 0) {
-            return steps;
-        }
-        if (p.learned < f.size()) {
-            return p.learned + " of " + steps + " so far";
-        }
-        if (!p.cleanRun) {
-            return steps + " \u00B7 full runs";
-        }
-        return steps + " \u00B7 " + (quiz.timerOn() ? "timed \u00B7 " : "") + "clean on " + p.days.size() + " of "
-                + FlowProgress.DAYS_NEEDED + " days";
+        return p.reps == 0 ? steps : steps + " \u00B7 " + Ui.plural(p.reps, "rep", "reps");
     }
 
     private void play() {

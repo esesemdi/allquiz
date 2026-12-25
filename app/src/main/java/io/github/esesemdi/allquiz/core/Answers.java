@@ -284,7 +284,25 @@ public final class Answers {
         return best;
     }
 
+    /** Whether some guess is exactly the first {@code count} steps, with nothing wrong after them. */
+    public static boolean nothingElse(List<String> guesses, List<List<String>> steps, int count) {
+        for (String g : guesses) {
+            int[] r = walk(g, steps, true);
+            if (r[0] == count && r[1] == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static int leadingSteps(String line, List<List<String>> steps, boolean spoken) {
+        int[] r = walk(line, steps, spoken);
+        // typed answers must be the step and nothing else
+        return spoken || r[1] == 0 ? r[0] : 0;
+    }
+
+    /** {steps matched from the start, words left over}. */
+    private static int[] walk(String line, List<List<String>> steps, boolean spoken) {
         List<String> said = stepTokens(line);
         int from = 0;
         int count = 0;
@@ -306,8 +324,7 @@ public final class Answers {
             from += used;
             count++;
         }
-        // typed answers must be the step and nothing else
-        return spoken || from == said.size() ? count : 0;
+        return new int[] {count, said.size() - from};
     }
 
     private static boolean same(List<String> typed, List<String> want, boolean loose) {

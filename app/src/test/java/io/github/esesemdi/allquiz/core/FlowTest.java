@@ -47,74 +47,27 @@ public class FlowTest {
     }
 
     @Test
-    public void chainGrowsThenRunsThenTimer() {
-        Quiz q = steps(7);
+    public void stepOneToTheEndIsOneRep() {
+        Quiz q = steps(3);
         Flow f = Flow.find(q).get(0);
-        FlowProgress p = q.progressOf(f);
-        FlowTrainer t = new FlowTrainer(f, p, true);
-        int asked = 0;
-        while (t.isLearning()) {
-            t.newStepShown();
-            t.right(1);
-            assertTrue(++asked < 200);
-        }
-        // always from step 1: 1+2+3+4+5+6+7
-        assertEquals(28, asked);
+        FlowTrainer t = new FlowTrainer(f, q.progressOf(f), true);
         assertFalse(t.isTimed());
-        for (int i = 0; i < 7; i++) {
-            t.right(1);
-        }
-        assertTrue(t.isFinished() && t.wasClean() && p.cleanRun);
-        assertEquals(0, p.days.size());
-        for (int day = 1; day <= 3; day++) {
-            for (int again = 0; again < 2; again++) {
-                t.begin();
-                assertTrue(t.isTimed());
-                for (int i = 0; i < 7; i++) {
-                    t.right(day);
-                }
-            }
-            assertEquals(day, p.days.size());
-        }
-        assertTrue(p.isLearned());
-        assertEquals(FlowProgress.MIN_LIMIT_MS, p.limitMs);
-    }
-
-    @Test
-    public void aMissBacksUpTwoStepsAndSpoilsTheRun() {
-        Quiz q = steps(6);
-        Flow f = Flow.find(q).get(0);
-        FlowTrainer t = new FlowTrainer(f, q.progressOf(f), false);
-        t.skipLearning();
-        for (int i = 0; i < 4; i++) {
-            t.right(1);
-        }
-        t.missed();
-        assertEquals(2, t.position());
-        for (int i = 0; i < 4; i++) {
-            t.right(1);
-        }
-        assertTrue(t.isFinished());
-        assertFalse(t.wasClean());
-        assertEquals(0, t.progress.days.size());
-    }
-
-    @Test
-    public void aMissWhileLearningRepeatsTheRound() {
-        Quiz q = steps(6);
-        Flow f = Flow.find(q).get(0);
-        FlowTrainer t = new FlowTrainer(f, q.progressOf(f), false);
-        t.right(1);
-        assertEquals(1, t.progress.learned);
-        t.right(1);
-        t.missed();
+        assertFalse(t.right());
+        assertFalse(t.right());
+        t.restart(); // a mistake on step 3
         assertEquals(0, t.position());
-        t.right(1);
-        t.right(1);
-        assertEquals(1, t.progress.learned);
-        t.right(1);
-        t.right(1);
-        assertEquals(2, t.progress.learned);
+        assertEquals(0, t.progress.reps);
+        assertFalse(t.right());
+        assertFalse(t.right());
+        assertTrue(t.right());
+        assertEquals(1, t.progress.reps);
+        assertEquals(0, t.position());
+        assertTrue(t.isTimed());
+        for (int i = 0; i < 3; i++) {
+            t.right();
+        }
+        assertEquals(2, t.progress.reps);
+        assertEquals(4800, t.progress.limitMs);
     }
 
     @Test
@@ -140,6 +93,8 @@ public class FlowTest {
         assertEquals(3, Answers.spokenSteps(Arrays.asList("fuel selector off mixture idle cutoff mags off"), steps));
         assertEquals(1, Answers.spokenSteps(Arrays.asList("fuel selector off master off"), steps));
         assertEquals(0, Answers.spokenSteps(Arrays.asList("mixture idle cutoff"), steps));
+        assertFalse(Answers.nothingElse(Arrays.asList("fuel selector off master off"), steps, 1));
+        assertTrue(Answers.nothingElse(Arrays.asList("fuel selector off mixture ICO"), steps, 2));
         assertEquals(4, Answers.spokenSteps(Arrays.asList("fuel elector on",
                 "fuel selectors off mixture idle cut off max off master off"), steps));
     }

@@ -192,12 +192,9 @@ final class Store {
             for (Map.Entry<String, FlowProgress> e : q.flows.entrySet()) {
                 FlowProgress p = e.getValue();
                 JSONObject j = new JSONObject();
-                j.put("learned", p.learned);
+                j.put("reps", p.reps);
                 j.put("size", p.size);
-                j.put("clean", p.cleanRun);
                 j.put("limit", p.limitMs);
-                j.put("first", p.bestFirstMs);
-                j.put("days", new JSONArray(p.days));
                 flows.put(e.getKey(), j);
             }
             o.put("flows", flows);
@@ -230,15 +227,9 @@ final class Store {
                     continue;
                 }
                 FlowProgress p = new FlowProgress();
-                p.learned = j.optInt("learned");
+                p.reps = j.optInt("reps");
                 p.size = j.optInt("size");
-                p.cleanRun = j.optBoolean("clean");
                 p.limitMs = j.optLong("limit", FlowProgress.START_LIMIT_MS);
-                p.bestFirstMs = j.optLong("first");
-                JSONArray days = j.optJSONArray("days");
-                for (int i = 0; days != null && i < days.length(); i++) {
-                    p.days.add(days.optLong(i));
-                }
                 q.flows.put(title, p);
             }
         }

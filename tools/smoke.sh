@@ -249,39 +249,32 @@ sleep 2
 shot flow-quiz
 tap text "Spin"
 sleep 2
-shot flow-first-step
-enter; sleep 1
-type_text "poweridle"; enter; sleep 1
-shot flow-new-step
-enter; sleep 1
-type_text "poweridle"; enter; sleep 1
-shot flow-after-step
-type_text "wrong"; enter; sleep 1
-shot flow-miss
-enter; sleep 1
-for s in "poweridle" "rudderopposite" "poweridle" "rudderopposite"; do type_text "$s"; enter; sleep 1; done
-shot flow-full-run
-type_text "poweridle"; enter; sleep 1
-type_text "rudderopposite"; enter; sleep 1
-shot flow-clean
-tap text "Again"
+shot flow-reference
+tap text "Start"
 sleep 1
+shot flow-step1
+type_text "poweridle"; enter; sleep 1
+shot flow-step2
+type_text "wrong"; enter; sleep 0.5
+shot flow-miss
+sleep 4
+shot flow-back-to-1
+type_text "poweridle"; enter; sleep 0.6
+adb shell input text "rudderopposite"; enter; sleep 0.3
+shot flow-rep
+sleep 2
 shot flow-timed
-sleep 8
+sleep 7
 shot flow-too-slow
-enter; sleep 0.3
-adb shell input text "poweridle"; enter; sleep 0.3
-adb shell input text "rudderopposite"; enter; sleep 1
-shot flow-timed-result
-tap text "Done"
+tap content-desc "Back"
 sleep 2
 tap text "Fire"
 sleep 2
-tap text "I know this one"
+tap text "Start"
 sleep 1
-type_text "mixturerich"; enter; sleep 1
-type_text "masteroff"; enter; sleep 1
-tap text "Done"
+type_text "mixturerich"; enter; sleep 0.6
+adb shell input text "masteroff"; enter; sleep 1
+tap content-desc "Back"
 sleep 2
 shot flow-quiz-after
 tap content-desc "Back"
