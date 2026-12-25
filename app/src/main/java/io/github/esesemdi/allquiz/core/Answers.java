@@ -211,6 +211,105 @@ public final class Answers {
         return null;
     }
 
+    // ------------------------------------------------------------------ checklist steps
+
+    /** Different ways to say the same thing in a checklist, phrases first. Both sides go through this. */
+    private static final String[][] SAME = {
+            {"idle cut off", "idlecutoff"}, {"idle cutoff", "idlecutoff"}, {"i c o", "idlecutoff"}, {"ico", "idlecutoff"},
+            {"ts ps", "temperatures pressures"}, {"t s p s", "temperatures pressures"}, {"temps", "temperatures"},
+            {"temp", "temperature"}, {"mags", "magnetos"}, {"mag", "magnetos"}, {"max", "magnetos"},
+            {"magneto", "magnetos"}, {"pax", "passengers"}, {"needed", "required"}, {"reqd", "required"},
+            {"stby", "standby"}, {"stand by", "standby"}, {"alt", "altitude"}, {"prop", "propeller"},
+            {"c bs", "circuit breakers"}, {"cbs", "circuit breakers"}, {"mix", "mixture"}, {"emerg", "emergency"},
+            {"equip", "equipment"}, {"ctrl", "control"}, {"pwr", "power"}, {"e l t", "elt"}, {"v m c", "vmc"},
+            {"r p m", "rpm"}, {"nosewheel", "nose wheel"}, {"takeoff", "take off"}, {"crosswind", "cross wind"},
+            {"windshield", "wind shield"}, {"tiedowns", "tie downs"}, {"spark plug", "sparkplug"}, {"into", "in"},
+            {"break", "brake"}, {"breaks", "brakes"}, {"pito", "pitot"}, {"peto", "pitot"}, {"pitto", "pitot"},
+            {"1 4 inch", "quarter inch"}, {"1 quarter inch", "quarter inch"}, {"1 4", "quarter inch"},
+            {"master switch", "master"}, {"ignition switch", "ignition"}, {"for", ""}, {"then", ""}, {"if", ""},
+    };
+    private static final Set<String> AFTER_NUMBER = new HashSet<>(Arrays.asList(
+            "knots", "knot", "not", "nots", "kts", "kt", "kias", "rpm", "seconds", "second", "s"));
+
+    /** Words of a checklist step with abbreviations, units and word endings evened out. */
+    static List<String> stepTokens(String s) {
+        String t = " " + String.join(" ", tokens(s)) + " ";
+        for (String[] r : SAME) {
+            String to = r[1].isEmpty() ? " " : " " + r[1] + " ";
+            t = t.replace(" " + r[0] + " ", to).replace(" " + r[0] + " ", to);
+        }
+        List<String> out = new ArrayList<>();
+        for (String w : t.trim().split("\\s+")) {
+            if (w.isEmpty() || (AFTER_NUMBER.contains(w) && !out.isEmpty() && hasDigit(out.get(out.size() - 1)))) {
+                continue;
+            }
+            out.add(stem(w));
+        }
+        return out;
+    }
+
+    /** "checked" and "check", "secured" and "secure", "lights" and "light" become the same word. */
+    private static String stem(String w) {
+        if (hasDigit(w) || w.length() < 4) {
+            return w;
+        }
+        String r = w;
+        if (r.endsWith("s") && !r.endsWith("ss")) {
+            r = r.substring(0, r.length() - 1);
+        }
+        if (r.endsWith("ed") && r.length() > 5) {
+            r = r.substring(0, r.length() - 2);
+        } else if (r.endsWith("ing") && r.length() > 6) {
+            r = r.substring(0, r.length() - 3);
+        } else if (r.endsWith("e")) {
+            r = r.substring(0, r.length() - 1);
+        }
+        return r;
+    }
+
+    /** Like {@link #matches}, for a checklist step: "mags off" is "Magnetos – OFF". */
+    public static boolean matchesStep(String typed, List<String> accepted) {
+        return matches(typed, accepted) || leadingSteps(typed, Arrays.asList(accepted), false) == 1;
+    }
+
+    /**
+     * How many steps in a row a spoken line covers: "fuel selector off, mixture idle cut-off" is two.
+     * The best guess counts. 0 when the line doesn't begin with the first step.
+     */
+    public static int spokenSteps(List<String> guesses, List<List<String>> steps) {
+        int best = 0;
+        for (String g : guesses) {
+            best = Math.max(best, leadingSteps(g, steps, true));
+        }
+        return best;
+    }
+
+    private static int leadingSteps(String line, List<List<String>> steps, boolean spoken) {
+        List<String> said = stepTokens(line);
+        int from = 0;
+        int count = 0;
+        while (count < steps.size() && from < said.size()) {
+            int used = 0;
+            for (String a : steps.get(count)) {
+                int n = stepTokens(a).size();
+                // exact first, then with one wrong letter; a word may have been split or joined
+                for (int len : new int[] {n, n + 1, n - 1}) {
+                    if (used == 0 && len > 0 && from + len <= said.size()
+                            && same(said.subList(from, from + len), stepTokens(a), spoken)) {
+                        used = len;
+                    }
+                }
+            }
+            if (used == 0) {
+                break;
+            }
+            from += used;
+            count++;
+        }
+        // typed answers must be the step and nothing else
+        return spoken || from == said.size() ? count : 0;
+    }
+
     private static boolean same(List<String> typed, List<String> want, boolean loose) {
         if (typed.equals(want)) {
             return true;

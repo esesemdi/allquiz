@@ -31,6 +31,8 @@ public class MainActivity extends Activity {
     private final List<Quiz> quizzes = new ArrayList<>();
     private QuizAdapter adapter;
     private TextView empty;
+    /** Random timed checklists; there once two can be said without a miss. */
+    private TextView drill;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -56,6 +58,14 @@ public class MainActivity extends Activity {
         middle.addView(empty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(middle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        drill = Ui.button(this, "", false);
+        drill.setOnClickListener(v -> startActivity(new Intent(this, FlowActivity.class)
+                .putExtra(FlowActivity.EXTRA_DRILL, true)));
+        LinearLayout.LayoutParams dlp = Ui.marginTop(this, 8);
+        dlp.leftMargin = Ui.dp(this, 16);
+        dlp.rightMargin = Ui.dp(this, 16);
+        root.addView(drill, dlp);
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -91,6 +101,9 @@ public class MainActivity extends Activity {
         quizzes.addAll(Store.all(this));
         adapter.notifyDataSetChanged();
         empty.setVisibility(quizzes.isEmpty() ? View.VISIBLE : View.GONE);
+        int ready = FlowActivity.readyCount(quizzes);
+        drill.setText("Emergency drill \u00B7 " + ready);
+        drill.setVisibility(ready >= 2 ? View.VISIBLE : View.GONE);
     }
 
     private void open(Quiz q, boolean addFirstCard) {
@@ -186,24 +199,51 @@ public class MainActivity extends Activity {
                     .append(s.entries.size()).append('\n');
             shown++;
         }
-        Ui.dialog(this)
+        int same = 0;
+        for (TextFormat.Section s : sections) {
+            same += named(s.name).isEmpty() ? 0 : 1;
+        }
+        String message = Ui.plural(TextFormat.countCards(sections), "card", "cards") + " in all\n\n"
+                + names.toString().trim();
+        android.app.AlertDialog.Builder b = Ui.dialog(this)
                 .setTitle("Import " + sections.size() + " quizzes?")
-                .setMessage(Ui.plural(TextFormat.countCards(sections), "card", "cards") + " in all\n\n"
-                        + names.toString().trim())
-                .setPositiveButton("Import", (d, w) -> {
-                    long now = System.currentTimeMillis();
-                    for (int i = 0; i < sections.size(); i++) {
-                        TextFormat.Section s = sections.get(i);
-                        Quiz q = Store.create(this, s.name == null ? "Imported quiz" : s.name);
-                        Importer.addAll(q, s.entries);
-                        // the first section ends up at the top of the list
-                        Store.saveAt(this, q, now - i);
-                    }
-                    onResume();
-                    Toast.makeText(this, "Imported " + sections.size() + " quizzes", Toast.LENGTH_LONG).show();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setNegativeButton("Cancel", null);
+        if (same == 0) {
+            b.setMessage(message).setPositiveButton("Import", (d, w) -> importPack(sections, false));
+        } else {
+            b.setMessage(same + " of these names are already in your list. Replace swaps in the new cards and "
+                            + "starts those quizzes from zero.\n\n" + message)
+                    .setPositiveButton("Replace", (d, w) -> importPack(sections, true))
+                    .setNeutralButton("Keep both", (d, w) -> importPack(sections, false));
+        }
+        b.show();
+    }
+
+    private List<Quiz> named(String name) {
+        List<Quiz> out = new ArrayList<>();
+        for (Quiz q : Store.all(this)) {
+            if (q.name.equals(name)) {
+                out.add(q);
+            }
+        }
+        return out;
+    }
+
+    private void importPack(List<TextFormat.Section> sections, boolean replace) {
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < sections.size(); i++) {
+            TextFormat.Section s = sections.get(i);
+            List<Quiz> old = replace ? named(s.name) : new ArrayList<>();
+            Quiz q = Store.create(this, s.name == null ? "Imported quiz" : s.name);
+            Importer.addAll(q, s.entries);
+            // the first section ends up at the top of the list
+            Store.saveAt(this, q, now - i);
+            for (Quiz o : old) {
+                Store.delete(this, o.id);
+            }
+        }
+        onResume();
+        Toast.makeText(this, "Imported " + sections.size() + " quizzes", Toast.LENGTH_LONG).show();
     }
 
     /** A file or text shared to the app, or a file opened with it. */

@@ -14,12 +14,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import io.github.esesemdi.allquiz.core.Card;
+import io.github.esesemdi.allquiz.core.FlowProgress;
 import io.github.esesemdi.allquiz.core.Quiz;
 
 /** Keeps each quiz as a JSON file in the app's private storage. */
@@ -54,7 +57,9 @@ final class Store {
 
     static Quiz create(Context c, String name) {
         Quiz q = new Quiz();
-        q.id = Long.toString(System.currentTimeMillis(), 36) + Integer.toString(IDS.nextInt(1296), 36);
+        do {
+            q.id = Long.toString(System.currentTimeMillis(), 36) + Integer.toString(IDS.nextInt(1 << 20), 36);
+        } while (file(c, q.id).exists());
         q.name = name;
         q.created = System.currentTimeMillis();
         return q;
@@ -180,6 +185,22 @@ final class Store {
                 cards.put(j);
             }
             o.put("cards", cards);
+            if (q.timer != null) {
+                o.put("timer", q.timer.booleanValue());
+            }
+            JSONObject flows = new JSONObject();
+            for (Map.Entry<String, FlowProgress> e : q.flows.entrySet()) {
+                FlowProgress p = e.getValue();
+                JSONObject j = new JSONObject();
+                j.put("learned", p.learned);
+                j.put("size", p.size);
+                j.put("clean", p.cleanRun);
+                j.put("limit", p.limitMs);
+                j.put("first", p.bestFirstMs);
+                j.put("days", new JSONArray(p.days));
+                flows.put(e.getKey(), j);
+            }
+            o.put("flows", flows);
             return o.toString();
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -197,6 +218,30 @@ final class Store {
         q.correct = o.optInt("correct");
         q.created = o.optLong("created");
         q.updated = o.optLong("updated");
+        if (o.has("timer")) {
+            q.timer = o.optBoolean("timer");
+        }
+        JSONObject flows = o.optJSONObject("flows");
+        if (flows != null) {
+            for (Iterator<String> it = flows.keys(); it.hasNext(); ) {
+                String title = it.next();
+                JSONObject j = flows.optJSONObject(title);
+                if (j == null) {
+                    continue;
+                }
+                FlowProgress p = new FlowProgress();
+                p.learned = j.optInt("learned");
+                p.size = j.optInt("size");
+                p.cleanRun = j.optBoolean("clean");
+                p.limitMs = j.optLong("limit", FlowProgress.START_LIMIT_MS);
+                p.bestFirstMs = j.optLong("first");
+                JSONArray days = j.optJSONArray("days");
+                for (int i = 0; days != null && i < days.length(); i++) {
+                    p.days.add(days.optLong(i));
+                }
+                q.flows.put(title, p);
+            }
+        }
         JSONArray cards = o.optJSONArray("cards");
         if (cards != null) {
             for (int i = 0; i < cards.length(); i++) {

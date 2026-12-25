@@ -24,11 +24,13 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
 import io.github.esesemdi.allquiz.core.Answers;
 import io.github.esesemdi.allquiz.core.Card;
+import io.github.esesemdi.allquiz.core.Flow;
 import io.github.esesemdi.allquiz.core.Quiz;
 import io.github.esesemdi.allquiz.core.Scheduler;
 
@@ -56,6 +58,7 @@ public class PlayActivity extends Activity implements Voice.Listener {
     private Scheduler.Undo lastGrade;
     private Voice voice;
     private List<String> hints;
+    private List<Flow> flows;
     /** The last answer was spoken: keep listening for the next question. */
     private boolean voiceMode;
 
@@ -87,6 +90,7 @@ public class PlayActivity extends Activity implements Voice.Listener {
         }
         voice = new Voice(this, this);
         hints = Answers.vocabulary(quiz, 100);
+        flows = Flow.find(quiz);
 
         LinearLayout root = Ui.root(this);
         counter = Ui.text(this, "", 15, Ui.DIM);
@@ -272,7 +276,9 @@ public class PlayActivity extends Activity implements Voice.Listener {
         card = c;
         showingResult = false;
         lastGrade = null;
-        question.setText(c.question);
+        // a checklist step on its own: show the step before it, not its number
+        Flow flow = Flow.of(flows, c);
+        question.setText(flow != null ? flow.cue(c) : c.question);
         dots.set(c.streak, false);
         verdict.setVisibility(View.GONE);
         correctAnswer.setVisibility(View.GONE);
@@ -325,7 +331,9 @@ public class PlayActivity extends Activity implements Voice.Listener {
             return;
         }
         voice.stop();
-        boolean right = Answers.matches(input.getText().toString(), card.answers);
+        String typed = input.getText().toString();
+        boolean right = Flow.of(flows, card) != null ? Answers.matchesStep(typed, card.answers)
+                : Answers.matches(typed, card.answers);
         grade(right);
     }
 
@@ -486,6 +494,10 @@ public class PlayActivity extends Activity implements Voice.Listener {
             return;
         }
         String match = Answers.matchSpoken(guesses, card.answers);
+        if (match == null && Flow.of(flows, card) != null
+                && Answers.spokenSteps(guesses, Collections.singletonList(card.answers)) == 1) {
+            match = guesses.get(0);
+        }
         input.setTextColor(Ui.FG);
         input.setText(match != null ? match : guesses.get(0));
         grade(match != null);

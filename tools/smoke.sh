@@ -235,6 +235,77 @@ tap content-desc "Back"
 sleep 2
 shot list-end
 
+# --- flow mode: a quiz with two short checklists, timed because its name starts with "Red"
+paste_red() {
+  tap text "Import"; sleep 1
+  tap text "Paste text"; sleep 2
+  type_text "\\#\\#%sRed%stest"; enter
+  type_text "Spin%s1,Power%sidle"; enter
+  type_text "Spin%s2,Rudder%sopposite"; enter
+  type_text "Fire%s1,Mixture%srich"; enter
+  type_text "Fire%s2,Master%soff"; enter
+  type_text "\\#\\#%sOther"; enter
+  type_text "Opposite%sof%sup,down"
+  sleep 1
+  tap text "Next"; sleep 2
+}
+paste_red
+tap text "Import" || true
+sleep 3
+tap text "~Red"
+sleep 2
+shot flow-quiz
+tap text "Spin"
+sleep 2
+shot flow-first-step
+enter; sleep 1
+type_text "power%sidle"; enter; sleep 1
+shot flow-new-step
+enter; sleep 1
+type_text "power%sidle"; enter; sleep 1
+shot flow-after-step
+type_text "wrong"; enter; sleep 1
+shot flow-miss
+enter; sleep 1
+for s in "power%sidle" "rudder%sopposite" "power%sidle" "rudder%sopposite"; do type_text "$s"; enter; sleep 1; done
+shot flow-full-run
+type_text "power%sidle"; enter; sleep 1
+type_text "rudder%sopposite"; enter; sleep 1
+shot flow-clean
+tap text "Again"
+sleep 1
+shot flow-timed
+sleep 8
+shot flow-too-slow
+enter; sleep 0.3
+adb shell input text "power%sidle"; enter; sleep 0.3
+adb shell input text "rudder%sopposite"; enter; sleep 1
+shot flow-timed-result
+tap text "Done"
+sleep 2
+tap text "Fire"
+sleep 2
+tap text "I know this one"
+sleep 1
+type_text "mixture%srich"; enter; sleep 1
+type_text "master%soff"; enter; sleep 1
+tap text "Done"
+sleep 2
+shot flow-quiz-after
+tap content-desc "Back"
+sleep 2
+shot list-with-drill
+tap text "~drill"
+sleep 1
+shot drill
+tap content-desc "Back"
+sleep 2
+paste_red
+shot replace-dialog
+tap text "Replace" || tap text "REPLACE"
+sleep 3
+shot list-after-replace
+
 # --- diagnostics
 adb logcat -d > logcat-all.txt 2>&1
 grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" logcat-all.txt | grep -v AccessibilityNodeInfoDumper | cut -c1-400 | tail -300 > "$OUT/logcat.txt"

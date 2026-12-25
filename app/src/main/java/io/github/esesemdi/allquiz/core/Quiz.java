@@ -1,7 +1,10 @@
 package io.github.esesemdi.allquiz.core;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /** A named set of cards and the progress of the current run through them. */
 public final class Quiz {
@@ -18,8 +21,27 @@ public final class Quiz {
     public int answered;
     public int correct;
 
+    /** Progress of each checklist in the quiz, by its title. */
+    public final Map<String, FlowProgress> flows = new LinkedHashMap<>();
+    /** Timer for checklists: null = decided by the name (on for "Red …" quizzes). */
+    public Boolean timer;
+
     public long created;
     public long updated;
+
+    public boolean timerOn() {
+        return timer != null ? timer : name.trim().toLowerCase(Locale.ROOT).startsWith("red");
+    }
+
+    public FlowProgress progressOf(Flow f) {
+        FlowProgress p = flows.get(f.title);
+        if (p == null) {
+            p = new FlowProgress();
+            flows.put(f.title, p);
+        }
+        p.fit(f.size());
+        return p;
+    }
 
     public Card addCard(String question, List<String> answers) {
         Card c = new Card();

@@ -22,6 +22,14 @@ final class Voice implements RecognitionListener {
 
         void onPartial(String text);
 
+        /** The microphone is open. */
+        default void onReady() {
+        }
+
+        /** Sound that may be speech; words come later. */
+        default void onSpeechBegun() {
+        }
+
         /** Guesses, best first. */
         void onHeard(List<String> guesses);
 
@@ -98,10 +106,16 @@ final class Voice implements RecognitionListener {
 
     @Override
     public void onReadyForSpeech(Bundle params) {
+        if (!cancelled) {
+            listener.onReady();
+        }
     }
 
     @Override
     public void onBeginningOfSpeech() {
+        if (!cancelled) {
+            listener.onSpeechBegun();
+        }
     }
 
     @Override

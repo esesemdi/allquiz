@@ -14,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -22,6 +23,8 @@ import java.util.List;
 
 import io.github.esesemdi.allquiz.core.Answers;
 import io.github.esesemdi.allquiz.core.Card;
+import io.github.esesemdi.allquiz.core.Flow;
+import io.github.esesemdi.allquiz.core.FlowProgress;
 import io.github.esesemdi.allquiz.core.Quiz;
 import io.github.esesemdi.allquiz.core.Scheduler;
 import io.github.esesemdi.allquiz.core.TextFormat;
@@ -39,6 +42,7 @@ public class QuizActivity extends Activity {
     private TextView summary;
     private Bar bar;
     private TextView play;
+    private LinearLayout flowBox;
     private TextView cardsHeading;
     private TextView empty;
     private final CardAdapter adapter = new CardAdapter();
@@ -71,6 +75,9 @@ public class QuizActivity extends Activity {
         header.addView(bar, Ui.marginTop(this, 10));
         play = Ui.button(this, "Play", true);
         play.setOnClickListener(v -> play());
+        flowBox = new LinearLayout(this);
+        flowBox.setOrientation(LinearLayout.VERTICAL);
+        header.addView(flowBox, Ui.matchWrap());
         header.addView(play, Ui.marginTop(this, 18));
         TextView add = Ui.button(this, "+ Add card", false);
         add.setOnClickListener(v -> addCard());
@@ -128,11 +135,70 @@ public class QuizActivity extends Activity {
         summary.setText(s);
         bar.set(quiz.progress(), quiz.isComplete());
         bar.setVisibility(quiz.hasProgress() ? View.VISIBLE : View.GONE);
-        play.setText(quiz.isComplete() ? "Play again" : quiz.hasProgress() ? "Continue" : "Play");
+        List<Flow> flows = Flow.find(quiz);
+        String mode = flows.isEmpty() ? "" : " random cards";
+        play.setText((quiz.isComplete() ? "Play again" : quiz.hasProgress() ? "Continue" : "Play") + mode);
+        showFlows(flows);
         Ui.setEnabled(play, n > 0);
         cardsHeading.setText(("Cards · " + n).toUpperCase());
         empty.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
+    }
+
+    /** The checklists in this quiz, each opening flow mode, and the timer switch. */
+    private void showFlows(List<Flow> flows) {
+        flowBox.removeAllViews();
+        if (flows.isEmpty()) {
+            return;
+        }
+        flowBox.addView(Ui.heading(this, "In order"));
+        for (Flow f : flows) {
+            FlowProgress p = quiz.progressOf(f);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12));
+            row.setContentDescription("Flow: " + f.title);
+            row.addView(Ui.text(this, f.title, 18, Ui.FG));
+            row.addView(Ui.text(this, describe(f, p), 14, p.isLearned() ? Ui.GOOD : Ui.DIM),
+                    Ui.marginTop(this, 2));
+            row.setOnClickListener(v -> {
+                Intent i = new Intent(this, FlowActivity.class);
+                i.putExtra(EXTRA_ID, quiz.id);
+                i.putExtra(FlowActivity.EXTRA_FLOW, f.title);
+                startActivity(i);
+            });
+            flowBox.addView(row, Ui.matchWrap());
+        }
+        Switch timer = new Switch(this);
+        timer.setText("Timer");
+        timer.setTextSize(16);
+        timer.setTextColor(Ui.FG);
+        timer.setChecked(quiz.timerOn());
+        timer.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        timer.setOnCheckedChangeListener((v, on) -> {
+            quiz.timer = on;
+            Store.save(this, quiz);
+            v.post(this::refresh);
+        });
+        flowBox.addView(timer, Ui.matchWrap());
+    }
+
+    private String describe(Flow f, FlowProgress p) {
+        String steps = Ui.plural(f.size(), "step", "steps");
+        if (p.isLearned()) {
+            return steps + " \u00B7 learned";
+        }
+        if (p.learned == 0) {
+            return steps;
+        }
+        if (p.learned < f.size()) {
+            return p.learned + " of " + steps + " so far";
+        }
+        if (!p.cleanRun) {
+            return steps + " \u00B7 full runs";
+        }
+        return steps + " \u00B7 " + (quiz.timerOn() ? "timed \u00B7 " : "") + "clean on " + p.days.size() + " of "
+                + FlowProgress.DAYS_NEEDED + " days";
     }
 
     private void play() {
@@ -220,9 +286,10 @@ public class QuizActivity extends Activity {
     private void confirmReset() {
         Ui.dialog(this)
                 .setTitle("Reset progress?")
-                .setMessage("Every card goes back to 0 in a row. The cards themselves stay.")
+                .setMessage("Every card goes back to 0 in a row and every checklist starts over. The cards themselves stay.")
                 .setPositiveButton("Reset", (d, w) -> {
                     quiz.resetProgress();
+                    quiz.flows.clear();
                     Store.save(this, quiz);
                     refresh();
                 })
