@@ -158,7 +158,8 @@ while [ $i -lt 260 ]; do
     enter; sleep 1
     continue
   fi
-  if [ $i -eq 6 ] && [ $override_done = 0 ]; then
+  # the typo needs a text card: the number pad would refuse the extra letter
+  if [ $i -ge 6 ] && [ $override_done = 0 ] && ! [[ "$ans" =~ ^[0-9]+$ ]]; then
     type_text "${ans}x"; enter; sleep 1
     shot typo-before-override
     tap text "I was right"
@@ -192,10 +193,10 @@ tap text "Import"
 sleep 1
 tap text "Paste text"
 sleep 2
-type_text "##%sNumbers"; enter
+type_text "\\#\\#%sNumbers"; enter
 type_text "Seven%stimes%sseven,49"; enter
 type_text "Half%sof%sthree,1.5"; enter
-type_text "##%sWords"; enter
+type_text "\\#\\#%sWords"; enter
 type_text "Opposite%sof%shot,cold"
 sleep 1
 tap text "Next" || tap text "NEXT"
@@ -209,6 +210,9 @@ sleep 2
 tap text "Play"
 sleep 3
 shot numbers-play
+if ! adb shell dumpsys input_method | grep -q "mInputShown=true\|isInputViewShown=true"; then
+  echo "KEYBOARD NOT SHOWN ON A NEW QUESTION" | tee -a "$OUT/problems.txt"
+fi
 ime=$(adb shell dumpsys input_method | grep -o "inputType=0x[0-9a-f]*" | tail -1)
 echo "keyboard on a number card: $ime" | tee -a "$OUT/notes.txt"
 case "$ime" in
