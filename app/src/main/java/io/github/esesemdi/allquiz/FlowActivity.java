@@ -41,8 +41,8 @@ import io.github.esesemdi.allquiz.core.FlowTrainer;
 import io.github.esesemdi.allquiz.core.Quiz;
 
 /**
- * A checklist from the top, step by step, typed or spoken. The cue is the situation and then the
- * step just done, never a position. In a timed run the clock stops when the answer begins, so slow
+ * A checklist from the top, step by step, typed or spoken. The cue is the
+ * step number, always starting from step 1. In a timed run the clock stops when the answer begins, so slow
  * typing or slow speech recognition doesn't count.
  *
  * <p>In a drill the situation is picked at random from the timed checklists that can already be
@@ -102,7 +102,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
     private Bar clock;
     private ScrollView scroll;
     private TextView title;
-    private TextView previous;
+    private TextView stepLabel;
     private TextView condition;
     private TextView verdict;
     private TextView answer;
@@ -206,12 +206,12 @@ public class FlowActivity extends Activity implements Voice.Listener {
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        title = Ui.text(this, "", 24, Ui.FG);
+        title = Ui.text(this, "", 18, Ui.DIM);
         content.addView(title, Ui.matchWrap());
         clock = new Bar(this, 4);
         content.addView(clock, Ui.marginTop(this, 14));
-        previous = Ui.text(this, "", 18, Ui.DIM);
-        content.addView(previous, Ui.marginTop(this, 18));
+        stepLabel = Ui.bold(Ui.text(this, "", 28, Ui.FG));
+        content.addView(stepLabel, Ui.marginTop(this, 18));
         condition = Ui.text(this, "", 20, Ui.FG);
         content.addView(condition, Ui.marginTop(this, 10));
         verdict = Ui.bold(Ui.text(this, "", 17, Ui.DIM));
@@ -356,7 +356,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
         stopClock();
         int i = trainer.newStep();
         showCue(i);
-        verdict.setText(i == 0 ? "First step" : "New step");
+        verdict.setText("New step");
         verdict.setTextColor(Ui.DIM);
         answer.setText(trainer.flow.steps.get(i).mainAnswer());
         setVisible(verdict, true);
@@ -373,15 +373,13 @@ public class FlowActivity extends Activity implements Voice.Listener {
         }
     }
 
-    /** The situation, the step before, and any condition. */
+    /** The checklist, the step number, and any condition. */
     private void showCue(int i) {
         Flow f = trainer.flow;
         title.setText(f.title);
         setVisible(title, true);
-        setVisible(previous, i > 0);
-        if (i > 0) {
-            previous.setText(f.steps.get(i - 1).mainAnswer());
-        }
+        stepLabel.setText("Step " + (i + 1));
+        setVisible(stepLabel, true);
         String when = f.condition(i);
         condition.setText(when);
         setVisible(condition, !when.isEmpty());
@@ -553,6 +551,7 @@ public class FlowActivity extends Activity implements Voice.Listener {
         }
         save();
         showCue(0);
+        setVisible(stepLabel, false);
         setVisible(condition, false);
         setVisible(verdict, false);
         setVisible(answer, false);

@@ -1,17 +1,14 @@
 package io.github.esesemdi.allquiz.core;
 
 /**
- * Teaches a checklist as a chain. New steps are added one at a time and said from the start of
- * the current block (blocks of about five, each led in by the two steps before it), so every step
- * is triggered by the one before. Then come full runs from the top: the first clean one unlocks
+ * Teaches a checklist as a chain. New steps are added one at a time and said from step 1
+ * every time: 1, then 1-2, then 1-2-3. Then come full runs from the top: the first clean one unlocks
  * the timer, and each clean timed run shortens it.
  *
  * <p>A miss goes back two steps and carries on from there; the round then has to be repeated
  * (while learning) or doesn't count (full runs).
  */
 public final class FlowTrainer {
-    static final int BLOCK = 5;
-    static final int LEAD_IN = 2;
     static final int BACK_UP = 2;
 
     public final Flow flow;
@@ -20,7 +17,8 @@ public final class FlowTrainer {
 
     private boolean learning;
     private boolean timed;
-    private int start;
+    /** Every round begins at step 1. */
+    private final int start = 0;
     private int end;
     private int pos;
     private boolean clean;
@@ -42,7 +40,6 @@ public final class FlowTrainer {
         learning = progress.learned < flow.size();
         timed = !learning && wantsTimer && progress.cleanRun;
         end = learning ? progress.learned : flow.size() - 1;
-        start = learning ? Math.max(0, blockStart(progress.learned, flow.size()) - LEAD_IN) : 0;
         showNew = learning;
         startRound();
     }
@@ -58,12 +55,6 @@ public final class FlowTrainer {
     public void skipLearning() {
         progress.learned = flow.size();
         begin();
-    }
-
-    static int blockStart(int step, int size) {
-        int s = step / BLOCK * BLOCK;
-        // a single leftover step joins the block before it
-        return s > 0 && s == size - 1 ? s - BLOCK : s;
     }
 
     public boolean isLearning() {

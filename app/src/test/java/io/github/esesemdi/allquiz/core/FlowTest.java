@@ -58,8 +58,8 @@ public class FlowTest {
             t.right(1);
             assertTrue(++asked < 200);
         }
-        // 1+2+3+4+5, then steps 4-6 and 4-7
-        assertEquals(15 + 3 + 4, asked);
+        // always from step 1: 1+2+3+4+5+6+7
+        assertEquals(28, asked);
         assertFalse(t.isTimed());
         for (int i = 0; i < 7; i++) {
             t.right(1);
