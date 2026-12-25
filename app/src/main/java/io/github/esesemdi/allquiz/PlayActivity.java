@@ -1,19 +1,27 @@
 package io.github.esesemdi.allquiz;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.List;
 import java.util.Locale;
 
 import io.github.esesemdi.allquiz.core.Answers;
@@ -22,17 +30,31 @@ import io.github.esesemdi.allquiz.core.Quiz;
 import io.github.esesemdi.allquiz.core.Scheduler;
 
 /**
- * Play mode: one question at a time, typed answers, until every card has been answered
- * correctly ten times in a row.
+ * Play mode: one question at a time, typed or spoken answers, until every card has been
+ * answered correctly ten times in a row.
+ *
+ * <p>Voice: the mic turns speech into the answer. After a spoken answer that was right the next
+ * question comes up by itself and the mic listens again, so a run can go hands-free; a wrong one
+ * waits for Next so the correction can be read. Typing in the box ends that.
  */
-public class PlayActivity extends Activity {
+public class PlayActivity extends Activity implements Voice.Listener {
+    private static final int REQ_MIC = 7;
+    private static final long NEXT_DELAY_MS = 1100;
+
     private final Scheduler scheduler = new Scheduler();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable autoNext = this::advance;
+    private final Runnable autoListen = this::listen;
     private Quiz quiz;
     private String quizId;
     private Card card;
     /** Set while the result of an answer is on screen; Enter then moves on. */
     private boolean showingResult;
     private Scheduler.Undo lastGrade;
+    private Voice voice;
+    private List<String> hints;
+    /** The last answer was spoken: keep listening for the next question. */
+    private boolean voiceMode;
 
     private TextView counter;
     private Bar bar;
@@ -42,9 +64,11 @@ public class PlayActivity extends Activity {
     private StreakDots dots;
     private TextView verdict;
     private TextView correctAnswer;
+    private TextView status;
     private TextView override;
     private LinearLayout inputRow;
     private EditText input;
+    private ImageView mic;
     private TextView action;
     private LinearLayout doneArea;
     private TextView doneStats;
@@ -58,6 +82,8 @@ public class PlayActivity extends Activity {
             finish();
             return;
         }
+        voice = new Voice(this, this);
+        hints = Answers.vocabulary(quiz, 100);
 
         LinearLayout root = Ui.root(this);
         counter = Ui.text(this, "", 15, Ui.DIM);
@@ -100,7 +126,6 @@ public class PlayActivity extends Activity {
         playArea.setPadding(p, Ui.dp(this, 32), p, p);
 
         question = Ui.text(this, "", 24, Ui.FG);
-        question.setTextIsSelectable(false);
         playArea.addView(question, Ui.matchWrap());
 
         dots = new StreakDots(this, 7);
@@ -113,6 +138,8 @@ public class PlayActivity extends Activity {
         playArea.addView(verdict, Ui.marginTop(this, 32));
         correctAnswer = Ui.text(this, "", 20, Ui.FG);
         playArea.addView(correctAnswer, Ui.marginTop(this, 6));
+        status = Ui.text(this, "", 15, Ui.DIM);
+        playArea.addView(status, Ui.marginTop(this, 10));
 
         override = Ui.text(this, "I was right", 15, Ui.DIM);
         override.setPadding(0, Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
@@ -169,14 +196,52 @@ public class PlayActivity extends Activity {
             }
             return false;
         });
+        // touching the box means typing: leave hands-free voice
+        input.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                leaveVoiceMode();
+                showKeyboard();
+            }
+            return false;
+        });
         inputRow.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mic = new ImageView(this);
+        mic.setImageResource(R.drawable.ic_mic);
+        mic.setScaleType(ImageView.ScaleType.CENTER);
+        mic.setContentDescription("Answer by voice");
+        mic.setClickable(true);
+        mic.setFocusable(true);
+        mic.setOnClickListener(v -> micPressed());
+        int size = Ui.dp(this, 48);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(size, size);
+        mlp.leftMargin = Ui.dp(this, 8);
+        inputRow.addView(mic, mlp);
+        styleMic(false);
+
         action = Ui.button(this, "Check", true);
-        action.setOnClickListener(v -> primaryAction());
+        action.setOnClickListener(v -> {
+            leaveVoiceMode();
+            primaryAction();
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = Ui.dp(this, 10);
+        lp.leftMargin = Ui.dp(this, 8);
         inputRow.addView(action, lp);
         root.addView(inputRow);
+    }
+
+    private void styleMic(boolean listening) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        if (listening) {
+            bg.setColor(Ui.BAD);
+        } else {
+            bg.setColor(Ui.BG);
+            bg.setStroke(Ui.dp(this, 1), Ui.FAINT);
+        }
+        mic.setBackground(bg);
+        mic.setContentDescription(listening ? "Stop listening" : "Answer by voice");
     }
 
     // ------------------------------------------------------------------ flow
@@ -190,6 +255,7 @@ public class PlayActivity extends Activity {
     }
 
     private void advance() {
+        handler.removeCallbacks(autoNext);
         Card next = scheduler.next(quiz);
         Store.saveInBackground(this, quiz);
         if (next == null) {
@@ -207,27 +273,66 @@ public class PlayActivity extends Activity {
         dots.set(c.streak, false);
         verdict.setVisibility(View.GONE);
         correctAnswer.setVisibility(View.GONE);
+        status.setVisibility(View.GONE);
         override.setVisibility(View.GONE);
+        applyKeypad(c);
         input.setText("");
         input.setTextColor(Ui.FG);
         action.setText("Check");
         updateHeader();
         input.requestFocus();
         scroll.scrollTo(0, 0);
-        showKeyboard();
+        if (voiceMode && hasMicPermission()) {
+            hideKeyboard();
+            handler.postDelayed(autoListen, 250);
+        } else {
+            showKeyboard();
+        }
+    }
+
+    /** Number pad when the card's answer is a number, the normal keyboard otherwise. */
+    private void applyKeypad(Card c) {
+        int type;
+        switch (Answers.keypad(c.mainAnswer())) {
+            case Answers.KEYPAD_NUMBER:
+                type = InputType.TYPE_CLASS_NUMBER;
+                break;
+            case Answers.KEYPAD_DECIMAL:
+                type = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        | InputType.TYPE_NUMBER_FLAG_SIGNED;
+                break;
+            case Answers.KEYPAD_PHONE:
+                type = InputType.TYPE_CLASS_PHONE;
+                break;
+            default:
+                type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        }
+        if (input.getInputType() != type) {
+            input.setInputType(type);
+            input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.restartInput(input);
+            }
+        }
     }
 
     private void check() {
         if (card == null) {
             return;
         }
+        voice.stop();
         boolean right = Answers.matches(input.getText().toString(), card.answers);
+        grade(right);
+    }
+
+    private void grade(boolean right) {
         lastGrade = Scheduler.grade(quiz, card, right);
         Store.saveInBackground(this, quiz);
         showResult(right, false);
     }
 
-    /** "I was right": undo the miss and count it as correct (for typos and near misses). */
+    /** "I was right": undo the miss and count it as correct (for typos and misheard words). */
     private void overrule() {
         if (lastGrade == null || card == null) {
             return;
@@ -242,31 +347,37 @@ public class PlayActivity extends Activity {
         showingResult = true;
         dots.set(card.streak, card.isMastered());
         verdict.setVisibility(View.VISIBLE);
+        String typed = input.getText().toString().trim();
         if (right) {
             String v = overruled ? "Counted as correct" : "Correct";
             if (card.isMastered()) {
-                v += " · mastered";
+                v += " \u00B7 mastered";
             } else {
-                v += " · " + card.streak + " in a row";
+                v += " \u00B7 " + card.streak + " in a row";
             }
             verdict.setText(v);
             verdict.setTextColor(Ui.GOOD);
             input.setTextColor(Ui.GOOD);
         } else {
-            verdict.setText(input.getText().toString().trim().isEmpty() ? "The answer is" : "Not quite. The answer is");
+            verdict.setText(typed.isEmpty() ? "The answer is" : "Not quite. The answer is");
             verdict.setTextColor(Ui.BAD);
             input.setTextColor(Ui.BAD);
         }
-        boolean showAnswer = !right || card.answers.size() > 1 || overruled;
+        // the main answer, when what was given differs from it
+        boolean showAnswer = !right || overruled
+                || !Answers.normalize(typed).equals(Answers.normalize(card.mainAnswer()));
         if (showAnswer) {
-            correctAnswer.setText(Answers.join(card.answers));
+            correctAnswer.setText(card.mainAnswer());
             correctAnswer.setVisibility(View.VISIBLE);
         } else {
             correctAnswer.setVisibility(View.GONE);
         }
-        override.setVisibility(!right && !input.getText().toString().trim().isEmpty() ? View.VISIBLE : View.GONE);
+        override.setVisibility(!right && !typed.isEmpty() ? View.VISIBLE : View.GONE);
         action.setText(quiz.isComplete() ? "Finish" : "Next");
         updateHeader();
+        if (right && voiceMode && !overruled) {
+            handler.postDelayed(autoNext, NEXT_DELAY_MS);
+        }
     }
 
     private void updateHeader() {
@@ -277,6 +388,8 @@ public class PlayActivity extends Activity {
 
     private void showDone() {
         card = null;
+        handler.removeCallbacks(autoListen);
+        voice.stop();
         playArea.setVisibility(View.GONE);
         inputRow.setVisibility(View.GONE);
         doneArea.setVisibility(View.VISIBLE);
@@ -285,12 +398,111 @@ public class PlayActivity extends Activity {
         String stats = "All " + Ui.plural(n, "card", "cards") + " reached " + Scheduler.MASTERY + " in a row.";
         if (quiz.answered > 0) {
             int pct = Math.round(100f * quiz.correct / quiz.answered);
-            stats += "\n" + Ui.plural(quiz.answered, "answer", "answers") + " · "
+            stats += "\n" + Ui.plural(quiz.answered, "answer", "answers") + " \u00B7 "
                     + String.format(Locale.getDefault(), "%d%% correct", pct);
         }
         doneStats.setText(stats);
         updateHeader();
     }
+
+    // ------------------------------------------------------------------ voice
+
+    private void micPressed() {
+        if (voice.isListening()) {
+            leaveVoiceMode();
+            return;
+        }
+        if (!Voice.available(this)) {
+            showStatus("No speech recognition on this phone. Install or enable Google's voice typing.");
+            return;
+        }
+        if (!hasMicPermission()) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        voiceMode = true;
+        if (showingResult) {
+            advance(); // listens once the next question is up
+        } else {
+            listen();
+        }
+    }
+
+    private void listen() {
+        handler.removeCallbacks(autoListen);
+        if (card == null || showingResult || isFinishing()) {
+            return;
+        }
+        hideKeyboard();
+        status.setVisibility(View.GONE);
+        input.setText("");
+        voice.start(hints);
+    }
+
+    private void leaveVoiceMode() {
+        voiceMode = false;
+        handler.removeCallbacks(autoListen);
+        handler.removeCallbacks(autoNext);
+        voice.stop();
+    }
+
+    private boolean hasMicPermission() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != REQ_MIC) {
+            return;
+        }
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            micPressed();
+        } else {
+            showStatus("Voice answers need the microphone permission.");
+        }
+    }
+
+    @Override
+    public void onListening(boolean listening) {
+        styleMic(listening);
+        input.setHint(listening ? "Listening\u2026" : "Your answer");
+    }
+
+    @Override
+    public void onPartial(String text) {
+        if (!showingResult) {
+            input.setTextColor(Ui.DIM);
+            input.setText(text);
+        }
+    }
+
+    @Override
+    public void onHeard(List<String> guesses) {
+        if (card == null || showingResult) {
+            return;
+        }
+        String match = Answers.matchSpoken(guesses, card.answers);
+        input.setTextColor(Ui.FG);
+        input.setText(match != null ? match : guesses.get(0));
+        grade(match != null);
+    }
+
+    @Override
+    public void onProblem(String message) {
+        if (!showingResult) {
+            input.setText("");
+            input.setTextColor(Ui.FG);
+            showStatus(message + ". Tap the mic to try again.");
+        }
+    }
+
+    private void showStatus(String s) {
+        status.setText(s);
+        status.setVisibility(View.VISIBLE);
+    }
+
+    // ------------------------------------------------------------------ keyboard
 
     private void showKeyboard() {
         input.post(() -> {
@@ -311,8 +523,21 @@ public class PlayActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        handler.removeCallbacks(autoNext);
+        handler.removeCallbacks(autoListen);
+        if (voice != null) {
+            voice.stop();
+        }
         if (quiz != null) {
             Store.saveInBackground(this, quiz);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (voice != null) {
+            voice.destroy();
         }
     }
 }

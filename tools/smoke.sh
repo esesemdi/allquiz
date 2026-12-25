@@ -60,7 +60,7 @@ answer_for() {
   python3 - <<'PY'
 import re
 xml = open("ui.xml", encoding="utf-8", errors="replace").read()
-cards = {"Capital of France": "Paris", "Capital of Canada": "Ottawa", "Two plus two": "4",
+cards = {"Seven times seven": "49", "Half of three": "1.5", "Capital of France": "Paris", "Capital of Canada": "Ottawa", "Two plus two": "4",
          "Emergency squawk": "7700", "Radio failure squawk": "7600", "Colour of the sky": "blue"}
 texts = re.findall(r'text="([^"]*)"', xml)
 for q, a in cards.items():
@@ -72,6 +72,7 @@ PY
 on_screen() { dump; grep -q "text=\"$1\"" ui.xml; }
 
 adb install -r allquiz.apk || exit 1
+adb shell pm grant $PKG android.permission.RECORD_AUDIO
 adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
@@ -185,6 +186,50 @@ shot quiz-after-done
 tap content-desc "Back"
 sleep 2
 shot list-after-done
+
+# --- import a pack of two quizzes, then the number pad and the mic
+tap text "Import"
+sleep 1
+tap text "Paste text"
+sleep 2
+type_text "##%sNumbers"; enter
+type_text "Seven%stimes%sseven,49"; enter
+type_text "Half%sof%sthree,1.5"; enter
+type_text "##%sWords"; enter
+type_text "Opposite%sof%shot,cold"
+sleep 1
+tap text "Next" || tap text "NEXT"
+sleep 2
+shot pack-confirm
+tap text "Import" || tap text "IMPORT"
+sleep 3
+shot list-after-pack
+tap text "Numbers"
+sleep 2
+tap text "Play"
+sleep 3
+shot numbers-play
+ime=$(adb shell dumpsys input_method | grep -o "inputType=0x[0-9a-f]*" | tail -1)
+echo "keyboard on a number card: $ime" | tee -a "$OUT/notes.txt"
+case "$ime" in
+  *0x2|*0x3002|*0x1002|*0x3) ;;
+  *) echo "NUMBER PAD NOT SHOWN ($ime)" | tee -a "$OUT/problems.txt" ;;
+esac
+ans=$(answer_for)
+type_text "$ans"; enter; sleep 1
+shot numbers-answered
+enter; sleep 1
+tap content-desc "Answer by voice"
+sleep 3
+shot mic-tapped
+dump; cp ui.xml "$OUT/mic.xml"
+tap_if content-desc "Stop listening"
+sleep 1
+tap content-desc "Back"
+sleep 2
+tap content-desc "Back"
+sleep 2
+shot list-end
 
 # --- diagnostics
 adb logcat -d > logcat-all.txt 2>&1

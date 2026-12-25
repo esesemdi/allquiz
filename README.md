@@ -4,7 +4,10 @@ A small Android app for custom typed-answer quizzes.
 
 - **Make a quiz** in the app: type a question and its answer, then *Save & next* for the next card. A card can have more than one accepted answer.
 - **Import** from a file, a share from another app, or pasted text: one card per line, question and answer separated by a tab, comma or semicolon (`Capital of France,Paris`). Extra accepted answers go in the answer separated by `|` (`colour | color`). Anki "Notes in Plain Text" exports and `Q:` / `A:` lines also work.
+- **Packs**: a line `## Quiz name` starts a new quiz, so one file can hold many quizzes; importing it from the quiz list creates them all.
 - **Play**: questions come up at random and you type the answer (case, extra spaces and a full stop at the end don't matter; accents do). New cards and cards you get wrong come up more often; a card you just saw never comes straight back. A wrong answer resets that card's streak. Mistyped it? *I was right* counts it as correct.
+- **Voice**: tap the mic and say the answer. The app takes up to ten guesses from the phone's speech recognition and accepts any that match, allows one wrong letter in longer words, reads spoken numbers ("two thousand" = 2000, "seventy knots" = 70) and passes the quiz's words to the recognizer as hints (Android 13+). After a right spoken answer the next question comes up and the mic listens again; a wrong one waits for *Next*. Touching the answer box goes back to typing.
+- **Number pad**: when a card's main answer is a number, the number keyboard comes up.
 - The quiz is over when **every card has been answered correctly 10 times in a row**. Progress is saved after every answer.
 - **Export** writes a tab-separated file that this app and Anki can both import.
 

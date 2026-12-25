@@ -108,6 +108,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Create", (d, w) -> {
                     String n = name.getText().toString().trim();
                     Quiz q = Store.create(this, n.isEmpty() ? "Untitled quiz" : n);
+                    Store.save(this, q);
                     open(q, true);
                 })
                 .setNegativeButton("Cancel", null)
@@ -141,11 +142,19 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Shows how many cards were found and asks for the new quiz's name. */
+    /** Shows how many cards were found and asks for the new quiz's name (or confirms a pack of quizzes). */
     private void confirmImport(String text, String suggestedName) {
-        List<TextFormat.Entry> cards = Importer.parseOrComplain(this, text);
-        if (cards.isEmpty()) {
+        List<TextFormat.Section> sections = Importer.parsePackOrComplain(this, text);
+        if (sections.isEmpty()) {
             return;
+        }
+        if (sections.size() > 1) {
+            confirmPack(sections);
+            return;
+        }
+        List<TextFormat.Entry> cards = sections.get(0).entries;
+        if (sections.get(0).name != null) {
+            suggestedName = sections.get(0).name;
         }
         EditText name = Ui.field(this, "Quiz name", false);
         name.setText(TextUtils.isEmpty(suggestedName) ? "Imported quiz" : suggestedName);
@@ -159,6 +168,39 @@ public class MainActivity extends Activity {
                     Importer.addAll(q, cards);
                     Store.save(this, q);
                     open(q, false);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** A file with several "## Name" sections becomes one quiz per section, listed in file order. */
+    private void confirmPack(List<TextFormat.Section> sections) {
+        StringBuilder names = new StringBuilder();
+        int shown = 0;
+        for (TextFormat.Section s : sections) {
+            if (shown == 14) {
+                names.append("\u2026 and ").append(sections.size() - shown).append(" more");
+                break;
+            }
+            names.append(s.name == null ? "Imported quiz" : s.name).append("  \u00B7  ")
+                    .append(s.entries.size()).append('\n');
+            shown++;
+        }
+        Ui.dialog(this)
+                .setTitle("Import " + sections.size() + " quizzes?")
+                .setMessage(Ui.plural(TextFormat.countCards(sections), "card", "cards") + " in all\n\n"
+                        + names.toString().trim())
+                .setPositiveButton("Import", (d, w) -> {
+                    long now = System.currentTimeMillis();
+                    for (int i = 0; i < sections.size(); i++) {
+                        TextFormat.Section s = sections.get(i);
+                        Quiz q = Store.create(this, s.name == null ? "Imported quiz" : s.name);
+                        Importer.addAll(q, s.entries);
+                        // the first section ends up at the top of the list
+                        Store.saveAt(this, q, now - i);
+                    }
+                    onResume();
+                    Toast.makeText(this, "Imported " + sections.size() + " quizzes", Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

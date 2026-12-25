@@ -57,7 +57,6 @@ final class Store {
         q.id = Long.toString(System.currentTimeMillis(), 36) + Integer.toString(IDS.nextInt(1296), 36);
         q.name = name;
         q.created = System.currentTimeMillis();
-        save(c, q);
         return q;
     }
 
@@ -88,6 +87,12 @@ final class Store {
     }
 
     static void save(Context c, Quiz q) {
+        saveAt(c, q, System.currentTimeMillis());
+    }
+
+    /** Saves with a chosen "last used" time, which decides where the quiz sits in the list. */
+    static void saveAt(Context c, Quiz q, long time) {
+        q.updated = time;
         String json = toJson(q);
         File target = file(c, q.id);
         flush();
@@ -96,6 +101,7 @@ final class Store {
 
     /** Saves without making the screen wait; later reads wait for it. */
     static void saveInBackground(Context c, Quiz q) {
+        q.updated = System.currentTimeMillis();
         String json = toJson(q);
         File target = file(c, q.id);
         WRITER.execute(() -> write(target, json));
@@ -145,7 +151,6 @@ final class Store {
     // ------------------------------------------------------------------ JSON
 
     private static String toJson(Quiz q) {
-        q.updated = System.currentTimeMillis();
         try {
             JSONObject o = new JSONObject();
             o.put("id", q.id);

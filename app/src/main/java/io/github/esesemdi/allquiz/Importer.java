@@ -25,7 +25,7 @@ import io.github.esesemdi.allquiz.core.TextFormat;
 final class Importer {
     static final String FORMAT_HELP = "One card per line: the question, then a tab, comma or semicolon, "
             + "then the answer. Separate extra accepted answers with |. Anki text exports and "
-            + "Q: / A: lines work too.";
+            + "Q: / A: lines work too. A line \"## Name\" starts a new quiz, so one file can hold several.";
 
     private static final int MAX_BYTES = 20 * 1024 * 1024;
 
@@ -130,6 +130,19 @@ final class Importer {
                     .show();
         }
         return cards;
+    }
+
+    /** Parses text that may hold several "## Name" quizzes; complains when there are no cards at all. */
+    static List<TextFormat.Section> parsePackOrComplain(Activity a, String text) {
+        List<TextFormat.Section> sections = TextFormat.parsePack(text);
+        if (sections.isEmpty()) {
+            Ui.dialog(a)
+                    .setTitle("No cards found")
+                    .setMessage(FORMAT_HELP)
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
+        return sections;
     }
 
     static int addAll(Quiz q, List<TextFormat.Entry> entries) {

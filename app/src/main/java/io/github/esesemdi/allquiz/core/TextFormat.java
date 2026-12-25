@@ -44,6 +44,60 @@ public final class TextFormat {
     private static final Pattern COLUMN_HEADER = Pattern.compile(
             "^#\\s*(guid|notetype|deck|tags)\\s+column\\s*:\\s*(\\d+)\\s*$", Pattern.CASE_INSENSITIVE);
 
+    /** One quiz of a pack: its name (null when the text had no "## " headings) and its cards. */
+    public static final class Section {
+        public final String name;
+        public final List<Entry> entries;
+
+        Section(String name, List<Entry> entries) {
+            this.name = name;
+            this.entries = entries;
+        }
+    }
+
+    private static final Pattern SECTION = Pattern.compile("^##\\s+(.+?)\\s*$");
+
+    /**
+     * Splits text into several quizzes at lines that start with "## " (the rest of the line is the
+     * quiz name). Text without such lines is one quiz with no name. Sections without cards are dropped.
+     */
+    public static List<Section> parsePack(String text) {
+        List<Section> out = new ArrayList<>();
+        if (text == null) {
+            return out;
+        }
+        String t = text.replace("\uFEFF", "").replace("\r\n", "\n").replace('\r', '\n');
+        String name = null;
+        StringBuilder body = new StringBuilder();
+        for (String line : t.split("\n", -1)) {
+            Matcher m = SECTION.matcher(line);
+            if (m.matches()) {
+                addSection(out, name, body.toString());
+                name = m.group(1);
+                body.setLength(0);
+            } else {
+                body.append(line).append('\n');
+            }
+        }
+        addSection(out, name, body.toString());
+        return out;
+    }
+
+    private static void addSection(List<Section> out, String name, String body) {
+        List<Entry> entries = parse(body);
+        if (!entries.isEmpty()) {
+            out.add(new Section(name, entries));
+        }
+    }
+
+    public static int countCards(List<Section> sections) {
+        int n = 0;
+        for (Section s : sections) {
+            n += s.entries.size();
+        }
+        return n;
+    }
+
     public static List<Entry> parse(String text) {
         if (text == null) {
             return new ArrayList<>();

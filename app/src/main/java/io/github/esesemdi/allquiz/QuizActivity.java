@@ -265,9 +265,13 @@ public class QuizActivity extends Activity {
     }
 
     private void confirmImport(String text, String ignoredName) {
-        List<TextFormat.Entry> cards = Importer.parseOrComplain(this, text);
-        if (cards.isEmpty()) {
+        List<TextFormat.Section> sections = Importer.parsePackOrComplain(this, text);
+        if (sections.isEmpty()) {
             return;
+        }
+        List<TextFormat.Entry> cards = new java.util.ArrayList<>();
+        for (TextFormat.Section s : sections) {
+            cards.addAll(s.entries);
         }
         Ui.dialog(this)
                 .setTitle("Add " + Ui.plural(cards.size(), "card", "cards") + "?")
@@ -339,7 +343,9 @@ public class QuizActivity extends Activity {
 
         void bind(Card c) {
             question.setText(c.question);
-            answer.setText(Answers.join(c.answers));
+            // short lists in full; long ones (spoken variants) as the main answer and a count
+            answer.setText(c.answers.size() <= 2 ? Answers.join(c.answers)
+                    : c.mainAnswer() + "   +" + (c.answers.size() - 1) + " accepted");
             dots.set(c.streak, c.streak >= Scheduler.MASTERY);
             dots.setVisibility(c.isNew() ? GONE : VISIBLE);
         }
